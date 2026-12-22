@@ -233,14 +233,14 @@ def test_agent_request_carries_the_traceparent_of_the_active_span(
 ) -> None:
     """The Agent's spans only join this trace if the request carries traceparent.
 
-    The Worker no longer injects the header; AIProjectInstrumentor registers an httpx
+    The Worker no longer injects the header; AIProjectInstrumentor registers an httpx2
     request hook on every client that comes out of get_openai_client(). Injecting at
     request time is what puts the Agent's spans inside the `responses` span instead of
     beside it. The hook is silent when it is absent, and the only visible symptom is the
     Agent side of a Slack question landing under a separate operation, so assert it is
     there rather than trusting the gate and the SDK to stay aligned.
     """
-    import httpx
+    import httpx2
     from azure.ai.projects import AIProjectClient
     from azure.ai.projects.telemetry import AIProjectInstrumentor
 
@@ -266,7 +266,7 @@ def test_agent_request_carries_the_traceparent_of_the_active_span(
         hooks = client._client._event_hooks["request"]
         assert hooks, "get_openai_client returned a client with no request hook"
 
-        request = httpx.Request("POST", "https://example.invalid/responses")
+        request = httpx2.Request("POST", "https://example.invalid/responses")
         with traced(SPAN_SLACK_EVENT_RECEIVE) as active:
             for hook in hooks:
                 hook(request)
