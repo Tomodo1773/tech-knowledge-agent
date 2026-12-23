@@ -120,11 +120,10 @@ def _agent_client(settings: WorkerSettings, credential: Any) -> HostedAgentClien
 
     # The SDK builds the same Responses URL this used to assemble by hand
     # ({endpoint}/agents/{name}/endpoint/protocols/openai plus api-version=v1) and wires
-    # the same bearer token scope. It also registers AIProjectInstrumentor's httpx hook
+    # the same bearer token scope. It also registers AIProjectInstrumentor's httpx2 hook
     # on the returned client, which injects traceparent at request time -- inside the
     # `responses` span rather than before it, so the Agent's spans land as its children.
-    # allow_preview is what the docstring requires for agent_name; 2.4.0 does not enforce
-    # it, and depending on that gap would make this break on a patch release.
+    # allow_preview is required for agent_name.
     project = AIProjectClient(
         endpoint=settings.foundry_project_endpoint,
         credential=credential,

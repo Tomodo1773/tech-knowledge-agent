@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import asyncio
-from importlib.metadata import version
+import json
 from unittest.mock import AsyncMock, Mock, patch
+from uuid import uuid4
 
-from agent_framework.foundry import FoundryChatClient
+import httpx2
+from openai import AsyncOpenAI
 
 import main
 from knowledge_search import KnowledgeSearchResponse
@@ -48,18 +50,85 @@ def test_knowledge_search_tool_remains_available_across_separate_requests() -> N
     )
 
 
-def test_locked_framework_applies_function_limit_per_request() -> None:
-    project = Mock()
-    client = FoundryChatClient(
-        project_client=project,
-        model="chat-model",
-        function_invocation_configuration={"max_function_calls": 3},
-    )
+def test_agent_stops_searching_at_the_function_limit_on_every_request() -> None:
+    """Drive the real framework against a model that asks for a search whenever it can.
 
-    assert version("agent-framework-core") == "1.13.0"
-    assert version("agent-framework-foundry") == "1.10.4"
-    assert version("agent-framework-foundry-hosting") == "1.0.0b260730"
-    assert client.function_invocation_configuration["max_function_calls"] == 3
+    The limit is what bounds the cost of one question, and it must start over for the next
+    one because the hosted process outlives a single request.
+    """
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content)
+        can_search = bool(body.get("tools")) and body.get("tool_choice") != "none"
+        call_id = uuid4().hex
+        output = (
+            {
+                "type": "function_call",
+                "id": f"fc_{call_id}",
+                "call_id": f"call_{call_id}",
+                "name": "knowledge_search",
+                "arguments": json.dumps({"query": "question"}),
+                "status": "completed",
+            }
+            if can_search
+            else {
+                "type": "message",
+                "id": f"msg_{call_id}",
+                "role": "assistant",
+                "status": "completed",
+                "content": [{"type": "output_text", "text": "answer", "annotations": []}],
+            }
+        )
+        return httpx2.Response(
+            200,
+            json={
+                "id": f"resp_{call_id}",
+                "object": "response",
+                "created_at": 1,
+                "status": "completed",
+                "model": "chat-model",
+                "output": [output],
+                "parallel_tool_calls": True,
+                "tool_choice": "auto",
+                "tools": [],
+            },
+        )
+
+    service = Mock()
+    service.search.return_value = KnowledgeSearchResponse("question", (), ())
+
+    async def ask_twice() -> list[tuple[str, int]]:
+        openai_client = AsyncOpenAI(
+            api_key="unused",
+            base_url="https://example.invalid/openai/v1",
+            http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(respond)),
+        )
+        project = Mock(close=AsyncMock())
+        project.get_openai_client.return_value = openai_client
+        factories = main.RuntimeFactories(
+            async_credential=Mock(return_value=Mock(close=AsyncMock())),
+            async_project=Mock(return_value=project),
+            credential=Mock(),
+            project=Mock(),
+            cosmos=Mock(),
+        )
+        with (
+            patch("main.KnowledgeSearchService", return_value=service),
+            patch("main.ResponsesHostServer") as responses_host,
+        ):
+            runtime = await main.create_runtime(VALID_ENVIRONMENT, factories=factories)
+        agent = responses_host.call_args.args[0]
+        try:
+            results = []
+            for _ in range(2):
+                service.search.reset_mock()
+                response = await agent.run("question")
+                results.append((response.text, service.search.call_count))
+            return results
+        finally:
+            await runtime.close()
+
+    assert asyncio.run(ask_twice()) == [("answer", 3), ("answer", 3)]
 
 
 @patch("main.ResponsesHostServer")
