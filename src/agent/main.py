@@ -12,8 +12,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from agent_framework import Agent, tool
-from agent_framework.foundry import FoundryChatClient
-from agent_framework_foundry_hosting import ResponsesHostServer
+from agent_framework.foundry import FoundryChatClient, ResponsesHostServer
 
 from azure_search import (
     COSMOS_CONTAINER_NAME,

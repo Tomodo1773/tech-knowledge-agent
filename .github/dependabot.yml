@@ -22,6 +22,12 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    ignore:
+      # microsoft-opentelemetry, required by azure-ai-agentserver-core, only accepts 1.45.x.
+      # Remove this once a release accepts 1.46; it also hides security updates to 1.46+.
+      - dependency-name: opentelemetry-api
+        versions:
+          - '>=1.46'
     groups:
       agent-version:
         applies-to: version-updates
